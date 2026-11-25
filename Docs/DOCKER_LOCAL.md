@@ -65,8 +65,14 @@ the local API and launch the unmodified executable with the returned token.
 Passwords are not stored by the launcher. It rejects an already running client,
 an unrecognized executable, or a client/server PVF hash mismatch.
 
-The launcher is currently restricted to the inspected v56 `DNF.exe` SHA256
-`bc613e368e8fd49c50c35163f2ed8a28564fc23342701a5a6c22b839f3bf6b7a`.
+The launcher accepts only the `DNF.exe` SHA256 listed in
+`deploy/windows/local_client.py::SUPPORTED_EXE`. The current deployment pairs the
+2026-11-23 client `2111a6ea61395a51ed96ef5b3701f78e1b61b638d56c23f9168493ccb2df935d`
+with `Script.pvf` `e080b3b58204ebf616b4a055333c5d73de1135948ef3fdb2e6c3947a228c5f04`,
+which is also the PVF recorded in `runtime/docker/data/manifest.json`.
+When the client and server are updated together, follow the
+[client/server update playbook](CLIENT_SERVER_UPDATE_PLAYBOOK.md): it records the
+backup, PVF swap, container restart, launcher whitelist and GM `pvfSha256` steps.
 The original updater, its signing keys and its remote account service are not
 used. This is an independent local test entrypoint, not a patched vendor launcher.
 
