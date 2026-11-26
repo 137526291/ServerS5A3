@@ -70,6 +70,7 @@ jobs:
           python3 -m unittest discover -s deploy/docker -p 'test_*.py' -v
           python3 -m unittest discover -s deploy/windows -p 'test_game_update*.py' -v
           python3 -m unittest discover -s deploy/windows -p 'test_authoritative_source.py' -v
+          python3 -m unittest discover -s deploy/windows -p 'test_backup_and_update_dnfexe_pvf.py' -v
           python3 -m unittest discover -s deploy/remote -p 'test_game_update*.py' -v
           python3 -m unittest discover -s scripts -p 'test_migrate_fiendwar_channel_u8.py' -v
           python3 -m unittest discover -s scripts -p 'test_channel_table_baseline.py' -v

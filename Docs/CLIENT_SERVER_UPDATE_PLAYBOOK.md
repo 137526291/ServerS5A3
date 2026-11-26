@@ -19,6 +19,24 @@
 | `runtime/docker/data/manifest.json` | `pvf_sha256` | 服务端当前 PVF 摘要，启动器用它校验客户端 PVF |
 | `S:\90cn\DNF90GM\runtime\gm.json` | `pvfSha256` | GM 道具索引所依据的 PVF 摘要 |
 
+## 一键脚本：备份 + 三处指纹对齐
+
+`BACKUP_AND_UPDATE_DNFEXE_PVF.bat`（实现为 `deploy/windows/backup_and_update_dnfexe_pvf.py`）把第 0 步备份、第 3 步换 PVF、第 6 步白名单、第 7 步 GM 摘要合成一次运行；加 `--deploy` 时再执行第 4 步的容器切换：
+
+```powershell
+cd 'S:\90cn\ServerS5A3'
+.\BACKUP_AND_UPDATE_DNFEXE_PVF.bat --check    # 只比对三处指纹，不写任何文件
+.\BACKUP_AND_UPDATE_DNFEXE_PVF.bat            # 备份 + prepare 对齐（不重启容器）
+.\BACKUP_AND_UPDATE_DNFEXE_PVF.bat --deploy   # 再加 manage.py up、docker restart，等 healthy
+```
+
+- 默认只读客户端目录；需要先用新客户端覆盖时才给 `--source-dir <目录>`，脚本会先备份成对的 `DNF.exe`/`Script.pvf` 再复制，`DNF.exe` 正在运行则直接拒绝。
+- 服务端 PVF 仅在文件或 `manifest.json` 摘要不一致时重新 `prepare`，`prepare`/`up` 同样不带 `--client-dir`。PVF 走绑定挂载，`compose up` 未必重建容器，因此 `--deploy` 在 `up` 之后仍执行 `docker restart` 并等到 `healthy`；已对齐时也只重启，不重跑 `prepare`。
+- 新 EXE 未登记时自动以 `"off"` 写入 `BUFF_GROUP_CLIENTS`；已有登记不会被默认值改写，确认 Buff 组协议后才用 `--buff-group-sync on|off` 显式改写该条（注释保留）。
+- 只改 `SUPPORTED_EXE`、`BUFF_GROUP_CLIENTS`、`gm.json` 的 `pvfSha256`，并在备份目录写 `README.md`（含回滚命令）与 `runs.log`。`--check` 发现差异时返回码为 1，可直接用于脚本判断；带参数运行时不会停在 `pause`。
+
+脚本不替代第 1、2 步（确认客户端可用、`git pull` + `DOCKER.bat build`），也不替代第 5、8 步的读回核对与游戏内验收。
+
 ## 第 0 步：更新前备份
 
 备份目录沿用「日期-事项」命名，例如 `runtime\docker\backup\20261127-pvf-migration`。以下命令在 PowerShell 中执行：
