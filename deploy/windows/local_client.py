@@ -16,7 +16,8 @@ ROOT = Path(__file__).resolve().parents[2]
 # SUPPORTED_EXE = "bc613e368e8fd49c50c35163f2ed8a28564fc23342701a5a6c22b839f3bf6b7a"  # legacy v56
 # SUPPORTED_EXE = "69ea3a8b38d70af340baed28ec03e88162e7d3e434f5f99c9d5b71dafc12f544"  # V212 accepted cumulative 2026-11-10
 # SUPPORTED_EXE = "2111a6ea61395a51ed96ef5b3701f78e1b61b638d56c23f9168493ccb2df935d"  # DNF90 client 2026-11-23 (paired Script.pvf e080b3b5)
-SUPPORTED_EXE = "c2ddf1006ef710ba7d379924c59a3f1d1c2fc98e619f5900a09a0ffa9e7be2ff"  # DNF90 client 2026-11-25 (paired Script.pvf 81ccba66)
+# SUPPORTED_EXE = "c2ddf1006ef710ba7d379924c59a3f1d1c2fc98e619f5900a09a0ffa9e7be2ff"  # replaced 2026-11-30
+SUPPORTED_EXE = "38be38e7c89049ac8e08248a20a613aa34d356fbc378fd30a0dd57bc124e212e"  # DNF90 client 2026-11-30 (paired Script.pvf 57ebdaed)
 API = "http://127.0.0.1:17002"
 
 
