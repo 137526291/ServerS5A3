@@ -33,7 +33,14 @@ cd 'S:\90cn\ServerS5A3'
 - 默认只读客户端目录；需要先用新客户端覆盖时才给 `--source-dir <目录>`，脚本会先备份成对的 `DNF.exe`/`Script.pvf` 再复制，`DNF.exe` 正在运行则直接拒绝。
 - 服务端 PVF 仅在文件或 `manifest.json` 摘要不一致时重新 `prepare`，`prepare`/`up` 同样不带 `--client-dir`。PVF 走绑定挂载，`compose up` 未必重建容器，因此 `--deploy` 在 `up` 之后仍执行 `docker restart` 并等到 `healthy`；已对齐时也只重启，不重跑 `prepare`。
 - 新 EXE 未登记时自动以 `"off"` 写入 `BUFF_GROUP_CLIENTS`；已有登记不会被默认值改写，确认 Buff 组协议后才用 `--buff-group-sync on|off` 显式改写该条（注释保留）。已由 `RAID_SHOP_CLIENTS`/`TAG_BUFF_CLIENTS`/`WEDDING_FEMALE_CLIENTS` 合并成 `"on"` 的客户端不再插入显式条目：脚本按 `manage.py` 真实解析结果判断，`--buff-group-sync` 想改成别的值时直接报错，避免写出被合并覆盖、与运行行为不符的假条目。
-- 只改 `SUPPORTED_EXE`、`BUFF_GROUP_CLIENTS`、`gm.json` 的 `pvfSha256`，并在备份目录写 `README.md`（含回滚命令）与 `runs.log`。`gm.json` 摘要沿用文件里原有的大小写风格（GM 写大写就不改写成小写）。备份集合含 `channel.override.etc`/`channel_info.etc`，`prepare` 中途失败时 PVF 与频道表一起回滚，不留「频道表被改成 PVF 提取结果」的死状态。`--check` 发现差异时返回码为 1，可直接用于脚本判断；带参数运行时不会停在 `pause`。
+- **EXE、PVF 与界面 NPK 必须同代**：客户端 `ImagePacks2` 里的私有 NPK（例如 11/27 的 `sprite_worldmap_selectdungeonslot_superekern.NPK`、11/29 的 `sprite_interface2_ui_skillshop.NPK`）晚于公开 V217 的 11/23 构建，只把 EXE/PVF 对齐到公开摘要会出现界面错位、艾肯只剩 1 张图。公开 V217 的 PVF 是私有累计 PVF 的真子集（少 43,445 条，含 `worldmap/*.wdm` 槽位定义），换回前先确认整组资源同代。
+- 需要回到某一对已备份的客户端时，把两个文件按原名放进一个目录，再用 `--source-dir` 回装；工具照常先备份当前一对，再改三处指纹。2026-12-01 就是这样回装 11/30 私有累计对（`38be38e7…` + `57ebdaed…`）：
+
+```powershell
+.\BACKUP_AND_UPDATE_DNFEXE_PVF.bat --source-dir 'S:\90cn\ServerS5A3\runtime\staging\20261201-1130-pair' --deploy
+```
+
+  回装同样受 `DNF.exe` 正在运行即拒绝、服务端 PVF/manifest 摘要不一致才重新 `prepare` 的约束；`--source-dir` 目录里只需要 `DNF.exe` 和 `Script.pvf` 两个文件。`gm.json` 摘要沿用文件里原有的大小写风格（GM 写大写就不改写成小写）。备份集合含 `channel.override.etc`/`channel_info.etc`，`prepare` 中途失败时 PVF 与频道表一起回滚，不留「频道表被改成 PVF 提取结果」的死状态。`--check` 发现差异时返回码为 1，可直接用于脚本判断；带参数运行时不会停在 `pause`。
 
 脚本不替代第 1、2 步（确认客户端可用、`git pull` + `DOCKER.bat build`），也不替代第 5、8 步的读回核对与游戏内验收。
 
