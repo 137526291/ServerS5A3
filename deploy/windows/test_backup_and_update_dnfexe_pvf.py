@@ -63,12 +63,14 @@ class PairingToolTests(unittest.TestCase):
 
     def test_buff_group_entry_added_then_flipped_explicitly(self):
         path = self.write(self.root / 'manage.py',
+                          'TAG_BUFF_CLIENTS = frozenset()\n'
                           'BUFF_GROUP_CLIENTS = {\n'
                           f'    "{OLD}": "on",  # V212\n'
                           '    **{identity: "on" for identity in TAG_BUFF_CLIENTS},\n'
                           '}\n'
                           'OTHER = {}\n')
         self.assertIsNone(pairing.buff_group_mode(path, NEW))
+        self.assertIsNone(pairing.effective_buff_group_mode(path, NEW))
         self.assertTrue(pairing.update_buff_group_clients(path, NEW, 'off', 'DNF90 2026-11-26 client'))
         self.assertEqual(pairing.buff_group_mode(path, NEW), 'off')
         self.assertEqual(pairing.buff_group_mode(path, OLD), 'on')
@@ -80,6 +82,42 @@ class PairingToolTests(unittest.TestCase):
         self.assertEqual(pairing.buff_group_mode(path, NEW), 'on')
         self.assertIn('DNF90 2026-11-26 client', path.read_text(encoding='utf-8'))
         self.assertFalse(pairing.update_buff_group_clients(path, NEW, 'on', 'verified'))
+
+    def test_buff_group_merged_set_client_is_on_and_never_overridden(self):
+        """The public V217 EXE is "on" through RAID_SHOP/TAG sets; an explicit off line would lie."""
+        path = self.write(self.root / 'manage.py',
+                          f'TAG_BUFF_CLIENTS = frozenset(("{NEW}",))\n'
+                          'BUFF_GROUP_CLIENTS = {\n'
+                          f'    "{OLD}": "off",\n'
+                          '    **{identity: "on" for identity in TAG_BUFF_CLIENTS},\n'
+                          '}\n')
+        self.assertIsNone(pairing.buff_group_mode(path, NEW))
+        self.assertEqual(pairing.effective_buff_group_mode(path, NEW), 'on')
+        text = path.read_text(encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, 'already on'):
+            pairing.update_buff_group_clients(path, NEW, 'off', 'unverified')
+        self.assertEqual(path.read_text(encoding='utf-8'), text)
+
+    def test_gm_config_keeps_the_existing_upper_case_style(self):
+        runtime = self.root / 'runtime'
+        server = self.write(runtime / 'data' / 'Script.pvf', 'pvf')
+        gm = self.write(self.root / 'gm.json',
+                        json.dumps({"pvfPath": str(server), "pvfSha256": OLD.upper()}) + '\n')
+        changed, warning = pairing.update_gm_config(gm, server, NEW)
+        self.assertTrue(changed)
+        self.assertIsNone(warning)
+        self.assertEqual(json.loads(gm.read_text(encoding='utf-8'))['pvfSha256'], NEW.upper())
+
+    def test_backup_runtime_covers_pvf_manifest_and_channel_tables(self):
+        runtime = self.root / 'runtime'
+        self.write(runtime / 'data' / 'Script.pvf', 'pvf')
+        self.write(runtime / 'data' / 'manifest.json', json.dumps({"pvf_sha256": OLD}) + '\n')
+        self.write(runtime / 'data' / 'channel.override.etc', 'table')
+        self.write(runtime / 'instance.json', json.dumps({"client_dir": ""}) + '\n')
+        entries = pairing.backup_runtime(runtime, self.backup, None)
+        self.assertEqual({entry['name'] for entry in entries},
+                         {'channel.override.etc', 'instance.json', 'manifest.json',
+                          'Script.pvf.' + pairing.digest(runtime / 'data' / 'Script.pvf')[:8]})
 
     def test_gm_config_digest_follows_the_server_pvf_only(self):
         runtime = self.root / 'runtime'
@@ -124,17 +162,24 @@ class PairingToolTests(unittest.TestCase):
         self.write(runtime / 'instance.json', json.dumps({"client_dir": str(client)}))
         self.assertEqual(pairing.resolve_client_dir(None, runtime), client.resolve())
 
-    def test_sync_server_pvf_restores_backup_when_prepare_fails(self):
+    def test_sync_server_pvf_restores_pvf_and_channel_table_after_a_failed_prepare(self):
         runtime = self.root / 'runtime'
         target = self.write(runtime / 'data' / 'Script.pvf', 'old')
-        entry = pairing.record(target, self.backup, 'Script.pvf.old', '更新前的服务端 PVF')
+        channel = self.write(runtime / 'data' / 'channel.override.etc', 'baseline')
+        entries = [pairing.record(target, self.backup, 'Script.pvf.old', '更新前的服务端 PVF'),
+                   pairing.record(channel, self.backup, 'channel.override.etc', '更新前的频道表')]
         client_pvf = self.write(self.root / 'client.pvf', 'new')
-        failure = subprocess.CalledProcessError(1, ['manage.py', 'prepare'])
-        with patch.object(pairing, 'run_command', side_effect=failure):
+
+        def explode(*_args, **_kwargs):
+            channel.write_text('extracted', encoding='utf-8', newline='\n')
+            raise subprocess.CalledProcessError(1, ['manage.py', 'prepare'])
+
+        with patch.object(pairing, 'run_command', side_effect=explode):
             with self.assertRaisesRegex(ValueError, 'restored'):
                 pairing.sync_server_pvf(runtime, client_pvf, pairing.digest(client_pvf),
-                                        False, False, [entry])
+                                        False, False, entries)
         self.assertEqual(target.read_text(encoding='utf-8'), 'old')
+        self.assertEqual(channel.read_text(encoding='utf-8'), 'baseline')
 
     def test_sync_server_pvf_skips_prepare_when_already_aligned(self):
         runtime = self.root / 'runtime'

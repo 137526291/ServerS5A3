@@ -7,6 +7,7 @@ rollback are described in Docs/CLIENT_SERVER_UPDATE_PLAYBOOK.md.
 import argparse
 import datetime
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -26,6 +27,8 @@ SUPPORTED_EXE_LINE = re.compile(r'^SUPPORTED_EXE = "([0-9A-Fa-f]{64})"(.*)$')
 BUFF_GROUP_HEADER = "BUFF_GROUP_CLIENTS = {"
 PAIRED_FILES = {"DNF.exe": "DNF.exe", "Script.pvf": "Script.pvf.client"}
 RUNTIME_FILES = ("manifest.json", "instance.json", "server.env", "compose.json")
+# prepare extracts channels into the external table, so it is part of the rollback set.
+CHANNEL_FILES = ("channel.override.etc", "channel_info.etc")
 
 
 def digest(path):
@@ -137,6 +140,10 @@ def backup_runtime(runtime, backup_dir, gm_config):
         source = runtime / "data" / name if name == "manifest.json" else runtime / name
         if source.is_file():
             entries.append(record(source, backup_dir, name, f"更新前的 {name}"))
+    for name in CHANNEL_FILES:
+        source = runtime / "data" / name
+        if source.is_file():
+            entries.append(record(source, backup_dir, name, f"更新前的 {name}"))
     if gm_config and Path(gm_config).is_file():
         entries.append(record(gm_config, backup_dir, "gm.json", "更新前的独立 GM 配置"))
     return entries
@@ -201,6 +208,22 @@ def buff_group_mode(path, executable_sha256):
     raise ValueError(f"{path} has an unterminated BUFF_GROUP_CLIENTS block")
 
 
+def manage_tables(path):
+    """Load manage.py for its client tables only; the module has no import side effects."""
+    spec = importlib.util.spec_from_file_location("dnf_manage_tables", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def effective_buff_group_mode(path, executable_sha256):
+    """Resolve what prepare really applies, including the merged tag/wedding sets."""
+    try:
+        return manage_tables(path).BUFF_GROUP_CLIENTS.get(executable_sha256)
+    except (OSError, ImportError, AttributeError, NameError, SyntaxError, ValueError):
+        return buff_group_mode(path, executable_sha256)
+
+
 def update_buff_group_clients(path, executable_sha256, mode, note):
     """Register an unverified client as off so prepare --client-dir never guesses."""
     if mode not in ("off", "on"):
@@ -208,7 +231,12 @@ def update_buff_group_clients(path, executable_sha256, mode, note):
     current = buff_group_mode(path, executable_sha256)
     if current == mode:
         return False
+    merged = effective_buff_group_mode(path, executable_sha256)
+    if current is None and merged is not None:
+        raise ValueError(f"{executable_sha256} is already {merged} through the shared client "
+                         f"sets in {path}; change those sets instead of adding an override")
     lines = read_text(path).split("\n")
+
     start = lines.index(BUFF_GROUP_HEADER)
     end = next((index for index in range(start + 1, len(lines)) if lines[index] == "}"), None)
     if end is None:
@@ -249,8 +277,12 @@ def update_gm_config(path, server_pvf, pvf_sha256):
     configured = config.get("pvfPath")
     if configured and Path(configured).resolve() != Path(server_pvf).resolve():
         return False, f"gm.json pvfPath points at {configured}; its digest was left unchanged"
-    if config.get("pvfSha256") == pvf_sha256:
+    current = config.get("pvfSha256")
+    if isinstance(current, str) and current.lower() == pvf_sha256:
         return False, None
+    if isinstance(current, str) and current.upper():
+        # GM writes upper-case digests; keep its existing style instead of mixing cases.
+        pvf_sha256 = pvf_sha256.upper() if current == current.upper() else pvf_sha256
     config["pvfSha256"] = pvf_sha256
     write_json(path, config)
     return True, None
@@ -263,6 +295,18 @@ def server_pvf_ready(runtime, pvf_sha256):
     return manifest_pvf_sha256(runtime) == pvf_sha256
 
 
+def restore_runtime_data(entries, runtime):
+    """Put the pre-run PVF and channel tables back; prepare may die mid-write."""
+    data = runtime / "data"
+    restored = []
+    for entry in entries:
+        source = Path(entry["source"])
+        if source.parent == data and Path(entry["path"]).is_file():
+            shutil.copy2(entry["path"], source)
+            restored.append(source)
+    return restored
+
+
 def sync_server_pvf(runtime, client_pvf, pvf_sha256, deploy, skip_prepare, entries):
     """Reuse manage.py so the 120-channel catalog and manifest stay authoritative."""
     if server_pvf_ready(runtime, pvf_sha256):
@@ -270,19 +314,20 @@ def sync_server_pvf(runtime, client_pvf, pvf_sha256, deploy, skip_prepare, entri
     if skip_prepare and not deploy:
         return "skipped"
     target = runtime / "data" / "Script.pvf"
-    restore = next((entry["path"] for entry in entries if Path(entry["source"]) == target), None)
     if target.exists():
         target.unlink()
     action = "up" if deploy else "prepare"
     try:
         run_command([sys.executable, MANAGE, action, "--pvf", client_pvf, "--runtime-dir", runtime])
     except (OSError, subprocess.CalledProcessError, ValueError) as error:
-        if restore:
-            shutil.copy2(restore, target)
-            raise ValueError(f"{action} failed ({error}); restored {target} from {restore}") from error
+        restored = restore_runtime_data(entries, runtime)
+        if restored:
+            raise ValueError(f"{action} failed ({error}); restored "
+                             + ", ".join(str(path) for path in restored)) from error
         raise
     prepared = manifest_pvf_sha256(runtime)
     if prepared != pvf_sha256:
+        restore_runtime_data(entries, runtime)
         raise ValueError(f"prepared manifest pvf_sha256 is {prepared}, expected {pvf_sha256}")
     return "deployed" if deploy else "prepared"
 
@@ -313,7 +358,7 @@ def report(client_dir, runtime, gm_config):
     server = runtime / "data" / "Script.pvf"
     server_sha = digest(server) if server.is_file() else None
     manifest_sha = manifest_pvf_sha256(runtime)
-    buff_mode = buff_group_mode(MANAGE, exe_sha)
+    buff_mode = effective_buff_group_mode(MANAGE, exe_sha)
     rows = [
         ("SUPPORTED_EXE", supported_exe(LOCAL_CLIENT), exe_sha),
         ("server Script.pvf", server_sha, pvf_sha),
@@ -397,11 +442,14 @@ def update(args):
         actions.append(f"`local_client.py` 的 `SUPPORTED_EXE` 更新为 `{exe_sha}`，旧值保留为注释")
         print(f"local_client.py SUPPORTED_EXE -> {exe_sha}")
     buff_mode = args.buff_group_sync or "off"
-    if args.buff_group_sync or buff_group_mode(MANAGE, exe_sha) is None:
+    if args.buff_group_sync or effective_buff_group_mode(MANAGE, exe_sha) is None:
         if update_buff_group_clients(MANAGE, exe_sha, buff_mode,
                                      f"DNF90 {datetime.date.today():%Y-%m-%d} client"):
             actions.append(f"`manage.py` 的 `BUFF_GROUP_CLIENTS` 登记 `{exe_sha}` 为 `{buff_mode}`")
             print(f"manage.py BUFF_GROUP_CLIENTS[{exe_sha}] = {buff_mode}")
+    else:
+        print(f"manage.py already resolves BUFF_GROUP_CLIENTS[{exe_sha[:8]}…] = "
+              f"{effective_buff_group_mode(MANAGE, exe_sha)}; no entry added")
     state = sync_server_pvf(runtime, client_dir / "Script.pvf", pvf_sha,
                             args.deploy, args.skip_prepare, entries)
     if state == "already-prepared":

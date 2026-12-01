@@ -32,8 +32,8 @@ cd 'S:\90cn\ServerS5A3'
 
 - 默认只读客户端目录；需要先用新客户端覆盖时才给 `--source-dir <目录>`，脚本会先备份成对的 `DNF.exe`/`Script.pvf` 再复制，`DNF.exe` 正在运行则直接拒绝。
 - 服务端 PVF 仅在文件或 `manifest.json` 摘要不一致时重新 `prepare`，`prepare`/`up` 同样不带 `--client-dir`。PVF 走绑定挂载，`compose up` 未必重建容器，因此 `--deploy` 在 `up` 之后仍执行 `docker restart` 并等到 `healthy`；已对齐时也只重启，不重跑 `prepare`。
-- 新 EXE 未登记时自动以 `"off"` 写入 `BUFF_GROUP_CLIENTS`；已有登记不会被默认值改写，确认 Buff 组协议后才用 `--buff-group-sync on|off` 显式改写该条（注释保留）。
-- 只改 `SUPPORTED_EXE`、`BUFF_GROUP_CLIENTS`、`gm.json` 的 `pvfSha256`，并在备份目录写 `README.md`（含回滚命令）与 `runs.log`。`--check` 发现差异时返回码为 1，可直接用于脚本判断；带参数运行时不会停在 `pause`。
+- 新 EXE 未登记时自动以 `"off"` 写入 `BUFF_GROUP_CLIENTS`；已有登记不会被默认值改写，确认 Buff 组协议后才用 `--buff-group-sync on|off` 显式改写该条（注释保留）。已由 `RAID_SHOP_CLIENTS`/`TAG_BUFF_CLIENTS`/`WEDDING_FEMALE_CLIENTS` 合并成 `"on"` 的客户端不再插入显式条目：脚本按 `manage.py` 真实解析结果判断，`--buff-group-sync` 想改成别的值时直接报错，避免写出被合并覆盖、与运行行为不符的假条目。
+- 只改 `SUPPORTED_EXE`、`BUFF_GROUP_CLIENTS`、`gm.json` 的 `pvfSha256`，并在备份目录写 `README.md`（含回滚命令）与 `runs.log`。`gm.json` 摘要沿用文件里原有的大小写风格（GM 写大写就不改写成小写）。备份集合含 `channel.override.etc`/`channel_info.etc`，`prepare` 中途失败时 PVF 与频道表一起回滚，不留「频道表被改成 PVF 提取结果」的死状态。`--check` 发现差异时返回码为 1，可直接用于脚本判断；带参数运行时不会停在 `pause`。
 
 脚本不替代第 1、2 步（确认客户端可用、`git pull` + `DOCKER.bat build`），也不替代第 5、8 步的读回核对与游戏内验收。
 
@@ -49,6 +49,7 @@ Copy-Item 'S:\90cn\ServerS5A3\runtime\docker\data\manifest.json' $b -Force
 Copy-Item 'S:\90cn\ServerS5A3\runtime\docker\instance.json'      $b -Force
 Copy-Item 'S:\90cn\ServerS5A3\runtime\docker\server.env'         $b -Force
 Copy-Item 'S:\90cn\ServerS5A3\runtime\docker\compose.json'       $b -Force
+Copy-Item 'S:\90cn\ServerS5A3\runtime\docker\data\channel.override.etc' $b -Force
 Copy-Item 'S:\90cn\DNF90GM\runtime\gm.json'                      $b -Force
 Get-FileHash -Algorithm SHA256 (Join-Path $b 'Script.pvf.old') | Select-Object -ExpandProperty Hash
 ```
@@ -146,6 +147,8 @@ SUPPORTED_EXE = "<新 DNF.exe 的小写 SHA256>"
 ```python
 "<新 DNF.exe 的小写 SHA256>": "off",  # 2026-11-27 client
 ```
+
+该 EXE 若已在 `RAID_SHOP_CLIENTS`（或经它并入的 `TAG_BUFF_CLIENTS`/`WEDDING_FEMALE_CLIENTS`）里，就已经是 `"on"`，不用再写显式条目——`BACKUP_AND_UPDATE_DNFEXE_PVF.bat --check` 显示的就是这层合并后的真实结果，脚本也不会为它插入覆盖行。
 
 作用：以后若带 `--client-dir` 执行 `prepare`，协议选择会直接命中已登记客户端，不会卡在 `buff_group_sync auto does not recognize DNF.exe`。
 
