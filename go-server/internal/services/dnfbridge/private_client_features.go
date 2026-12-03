@@ -421,6 +421,9 @@ func (s *Service) fillPrivateCombatSnapshot(ctx context.Context, p *gameSession,
 			put32(88, clampUint32(int64(equipmentScore)))
 		}
 	}
+	// The panel shows this block. Leaving it empty makes the client treat the
+	// combat snapshot's hit points and attributes as fame lines.
+	s.writeEquippedFame(b, eq, now)
 	return nil
 }
 

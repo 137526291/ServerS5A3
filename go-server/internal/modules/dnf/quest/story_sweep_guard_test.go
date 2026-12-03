@@ -6,6 +6,20 @@ import (
 	"time"
 )
 
+func TestStorySweepClearsHiddenDungeonGateThatBlocksLaterEpic(t *testing.T) {
+	gate := Definition{ID: 3154, Grade: "[epic]", Type: "[clear map]", LevelMin: 15, LevelMax: 99, Job: "[all]", ExposedByNPC: 0, RewardType: "[item]"}
+	next := Definition{ID: 3155, Grade: "[epic]", Type: "[meet npc]", LevelMin: 15, LevelMax: 99, Job: "[all]", ExposedByNPC: 1, RewardType: "[item]", PreRequiredGroups: [][]int64{{3154}}}
+	c := &Catalog{ordered: []Definition{gate, next}, byID: map[int64]Definition{3154: gate, 3155: next}}
+	record := repo.QuestRecord{CharacterID: "fixture", States: map[int64]repo.QuestState{3154: {Status: "active"}}}
+	plan, err := c.PlanCouponMainQuestClear(record, CharacterEligibility{Level: 85, Job: 0, GrowType: 1}, 84, CouponClearScopeMainStorySweep, time.Unix(1_700_000_000, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !isCompletedQuestStatus(plan.Record.States[3154].Status) || !isCompletedQuestStatus(plan.Record.States[3155].Status) {
+		t.Fatalf("hidden gate left the story blocked: 3154=%s 3155=%s", plan.Record.States[3154].Status, plan.Record.States[3155].Status)
+	}
+}
+
 func TestStorySweepUnansweredChoiceIsNotCompletion(t *testing.T) {
 	c := questionOwnerTestCatalog(t)
 	for _, mode := range []string{"ticket", "handbook", "single"} {

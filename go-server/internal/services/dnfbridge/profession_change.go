@@ -25,21 +25,24 @@ const currentProfessionChangeBookFailureCode byte = 1
 
 func professionChangeGameplayModule() gameplayModuleDefinition {
 	book, system := uint16(dnfenum.CmdPacketUseRightOfChangeGrowType), uint16(dnfenum.CmdPacketReGrowupChange)
+	jump := uint16(dnfenum.CmdPacketUseJumpingCharTicket)
 	h := func(op uint16) func(*Service, *gameSession, []byte) error {
 		return func(s *Service, p *gameSession, b []byte) error { return s.handleCurrentProfessionChange(p, op, b) }
 	}
 	return gameplayModuleDefinition{Name: "profession-change", LegacyHandlers: map[uint16]gameplayHandler{
 		book:   func(s *Service, p *gameSession, r gameplayRequest) error { return h(book)(s, p, r.Body) },
 		system: func(s *Service, p *gameSession, r gameplayRequest) error { return h(system)(s, p, r.Body) },
+		jump:   func(s *Service, p *gameSession, r gameplayRequest) error { return h(jump)(s, p, r.Body) },
 	}, UpperHandlers: map[uint16]gameplayHandler{
 		book:   defaultClassGameplayHandler("转职书请求分类被拒绝", "op502_requires_class1", h(book)),
 		system: defaultClassGameplayHandler("技能栏转职请求分类被拒绝", "op785_requires_class1", h(system)),
+		jump:   defaultClassGameplayHandler("成长胶囊请求分类被拒绝", "op953_requires_class1", h(jump)),
 	}}
 }
 
 func decodeCurrentProfessionChangeRequest(op uint16, body []byte) (int16, byte, error) {
 	switch op {
-	case uint16(dnfenum.CmdPacketUseRightOfChangeGrowType):
+	case uint16(dnfenum.CmdPacketUseRightOfChangeGrowType), uint16(dnfenum.CmdPacketUseJumpingCharTicket):
 		if len(body) == 3 {
 			slot := int16(binary.LittleEndian.Uint16(body))
 			if slot >= 0 && body[2] > 0 && body[2] <= 15 {
@@ -239,7 +242,7 @@ func (s *Service) handleCurrentProfessionChange(p *gameSession, op uint16, body 
 	slot, target, err := decodeCurrentProfessionChangeRequest(op, body)
 	var count int64
 	reject := func(reason any) error {
-		s.logGameEvent(p, "转职变更被拒绝", "opcode", op, "source_slot", slot, "target", target, "reason", reason)
+		s.logGameEvent(p, "转职变更被拒绝", "opcode", op, "body_len", len(body), "source_slot", slot, "target", target, "reason", reason)
 		if op == uint16(dnfenum.CmdPacketReGrowupChange) {
 			// 现用785的19专指“转职后可以使用”；其它条件拒绝使用通用提示。
 			code := uint32(99)
@@ -331,6 +334,11 @@ func (s *Service) handleCurrentProfessionChange(p *gameSession, op uint16, body 
 		d, err := parseDungeonCardPVFDocument(items.source, def.PVFPath)
 		if err != nil {
 			return reject(err)
+		}
+		if jump, ok, err := currentJumpingCapsule(stack.ItemID, def.PVFPath, d); err != nil {
+			return reject(err)
+		} else if ok {
+			return s.commitJumpingCapsule(p, op, identity, slot, target, jump)
 		}
 		book, err := currentProfessionChangeBook(stack.ItemID, def.PVFPath, d)
 		if err != nil {
@@ -433,6 +441,15 @@ func (s *Service) finishCurrentProfessionChange(p *gameSession, pending *current
 		return inventory.ErrProfessionChange
 	}
 	r := pending.result
+	if pending.op == uint16(dnfenum.CmdPacketUseStackableAction) {
+		ackSlot := int16(0)
+		if len(r.ChangedSlots) > 0 {
+			ackSlot = r.ChangedSlots[0]
+		}
+		if err := s.sendGameUpperRawClass(p, pending.op, inventory.BuildStackableActionAck(ackSlot, 0, jumpingCapsuleActionIndex), 1); err != nil {
+			return err
+		}
+	}
 	// 复用已验证的任务转职投影：提交后的mode0、绝对状态、双页技能和任务。
 	result := quest.FinishCommitResult{AtomicCommitted: true, HasProfession: true, CharacterID: r.Character.CharacterID, Profession: r.Transition, PostCommitCharacter: r.Character, PostCommitSkill: r.Skill, PostCommitQuest: r.Quest}
 	if err := s.sendCurrentProfessionFinishPostCommitSnapshots(p, result); err != nil {
@@ -461,6 +478,9 @@ func (s *Service) finishCurrentProfessionChange(p *gameSession, pending *current
 	}
 	if pending.op == uint16(dnfenum.CmdPacketReGrowupChange) {
 		return s.sendGameUpperSuccess(p, pending.op, buildCurrentProfessionChangeAck(0, r.Count))
+	}
+	if pending.op == uint16(dnfenum.CmdPacketUseStackableAction) {
+		return nil
 	}
 	return s.sendGameUpperSuccess(p, pending.op, nil)
 }

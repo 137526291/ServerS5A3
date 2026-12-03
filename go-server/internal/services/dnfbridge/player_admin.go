@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
+
+	dnfrepo "longheng.io/server/internal/modules/dnf/repository"
 )
 
 // This endpoint is reachable only on the existing private account listener and
@@ -72,6 +74,25 @@ func (a *accountAPIServer) handlePlayerAdmin(w http.ResponseWriter, r *http.Requ
 		}
 		p.mu.Unlock()
 		json.NewEncoder(w).Encode(map[string]any{"ok": true, "sessions": items})
+		return
+	}
+	if request.Action == "reset_cycle" {
+		accountName := strings.TrimSpace(request.Account)
+		if accountName == "" {
+			writeAccountAPIError(w, 400, "account is required")
+			return
+		}
+		var accountID string
+		if err := a.db.QueryRowContext(ctx, "SELECT account_id FROM "+a.table+" WHERE account=?", accountName).Scan(&accountID); err != nil {
+			writeAccountAPIError(w, 404, "account not found")
+			return
+		}
+		count, err := a.resetCycleEntryStats(ctx, accountID)
+		if err != nil {
+			writeAccountAPIError(w, 500, "reset failed: "+err.Error())
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]any{"ok": true, "reset_characters": count})
 		return
 	}
 	if request.Action != "disable" && request.Action != "enable" && request.Action != "reset" && request.Action != "kick" {
@@ -141,4 +162,41 @@ func (a *accountAPIServer) mutatePlayerAccount(ctx context.Context, accountID, a
 		}
 	}
 	return tx.Commit()
+}
+
+// resetCycleEntryStats 清空该账号下所有角色的副本每日次数与通关计数，方便测试重置。
+// 只删 Stats 里 dungeon_cycle_entry_* 与 dungeon_daily_entry_* 前缀的键；不动其它数值。
+func (a *accountAPIServer) resetCycleEntryStats(ctx context.Context, accountID string) (int, error) {
+	if a == nil || a.service == nil {
+		return 0, nil
+	}
+	repos, ok := a.service.repositoryGroup()
+	if !ok || repos.Character == nil {
+		return 0, dnfrepo.ErrRepoMissing
+	}
+	characters, err := repos.Character.ListByAccount(ctx, accountID, dnfrepo.DefaultCharacterSlotLimit)
+	if err != nil {
+		return 0, err
+	}
+	count := 0
+	for _, character := range characters {
+		if character.Stats == nil {
+			continue
+		}
+		changed := false
+		for key := range character.Stats {
+			if strings.HasPrefix(key, "dungeon_cycle_entry_") || strings.HasPrefix(key, "dungeon_daily_entry_") {
+				delete(character.Stats, key)
+				changed = true
+			}
+		}
+		if !changed {
+			continue
+		}
+		if err := dnfrepo.SaveCharacterFields(ctx, repos.Character, character, dnfrepo.CharacterFieldStats); err != nil {
+			return count, err
+		}
+		count++
+	}
+	return count, nil
 }

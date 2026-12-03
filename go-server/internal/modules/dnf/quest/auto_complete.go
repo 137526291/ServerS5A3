@@ -276,7 +276,7 @@ func definitionCharacterJobValid(character CharacterEligibility) bool {
 func mainStoryQuestAutoClearable(definition Definition, character CharacterEligibility, cutoffLevel int) bool {
 	return normalizeQuestTag(definition.Grade) == "epic" &&
 		definition.LevelMin > 0 && definition.LevelMin <= cutoffLevel &&
-		definition.ExposedByNPC != 0 && !definition.IsEvent &&
+		!definition.IsEvent &&
 		definitionMatchesCharacter(definition, character)
 }
 

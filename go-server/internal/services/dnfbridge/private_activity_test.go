@@ -134,7 +134,7 @@ func TestPrivateActivityRealPVFAndTransactions(t *testing.T) {
 		if e != nil {
 			t.Fatal(e)
 		}
-		for id, want := range map[int64]uint16{316: 2, 3570: 3, 3571: 3, 5097: 3, 5098: 3, 6004: 8, 6013: 8, 6062: 8, 6063: 8, 6064: 8, 6065: 8, 7100: 7} {
+		for id, want := range map[int64]uint16{316: 2, 3570: 4, 3571: 4, 5097: 3, 5098: 3, 6004: 8, 6013: 8, 6062: 8, 6063: 8, 6064: 8, 6065: 8, 7100: 7} {
 			d, ok := w.FindDungeon(id)
 			if !ok {
 				t.Fatal(id)

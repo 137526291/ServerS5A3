@@ -58,7 +58,13 @@ func cycleAdmissionForRows(rows []currentDungeonCycleRow, id int64) (dnfdungeon.
 		return rule, true, fmt.Errorf("current native trial UI requires limit1")
 	}
 	rule.Limit = target.DailyCount
+	// 真档 `etc/dungeoncyclesystem.etc` 同一行里第 2 列（GroupKey）区分艾肯（-1）与超艾肯（0）。
+	// 每日次数与通关前置都只在同一 (worldmap, group, order) 组内共享，不能跨组累加：
+	// 通关艾肯 5097 三次不能解锁超艾肯 3571，超艾肯 3570 的三次也不能用掉艾肯 5097 的额度。
 	for _, row := range rows {
+		if row.WorldMapIndex != target.WorldMapIndex || row.GroupKey != target.GroupKey {
+			continue
+		}
 		if row.Order == target.Order {
 			if row.DailyCount != target.DailyCount {
 				return rule, true, fmt.Errorf("inconsistent cycle group limits")
