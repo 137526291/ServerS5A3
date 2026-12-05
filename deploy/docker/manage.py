@@ -69,6 +69,7 @@ TAG_BUFF_CLIENTS = frozenset((
     "40657c19955dc2f594fc2221ef91044170d86406ba6fd193cdb1839877f28cb0",
     "58e51fba3258a9499e77caedaea16a6d9f38904054e10edd91564e24894547c4",
     "8df745005c3725546b8f5dcf4b1d693080ee95efd179929795a3669b29d0891e",  # DNF90 2026-12-03 client (verified 0xb7/0xfe + 1393 tag buff hooks)
+    "dffdb6fc32748973826976360c87616c2a385b16e20fa05db42b92c0fb6e0958",  # 2026-12-03 client + Bastet tutorial retry grey (.lkrtry only)
 )) | RAID_SHOP_CLIENTS
 WEDDING_FEMALE_CLIENTS = frozenset((
     "f16d3bf48b6b802378fb066eaab96add8132c6406d7941a6d8d60328e47f6d8b",
