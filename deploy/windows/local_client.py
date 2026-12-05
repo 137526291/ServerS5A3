@@ -13,7 +13,8 @@ import urllib.error
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[2]
-SUPPORTED_EXE = "8df745005c3725546b8f5dcf4b1d693080ee95efd179929795a3669b29d0891e"
+# SUPPORTED_EXE = "8df745005c3725546b8f5dcf4b1d693080ee95efd179929795a3669b29d0891e"  # replaced 2026-12-05
+SUPPORTED_EXE = "dffdb6fc32748973826976360c87616c2a385b16e20fa05db42b92c0fb6e0958"  # DNF90 client 2026-12-05 (paired Script.pvf 2625b1b4)
 API = "http://127.0.0.1:17002"
 LOGIN_FILE = ROOT / "runtime" / "local-client-login.json"
 DEFAULT_ACCOUNT = "123"
