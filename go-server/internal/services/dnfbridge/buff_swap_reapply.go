@@ -86,15 +86,6 @@ func (s *Service) handleBuffSwapRegistration(session *gameSession, body []byte, 
 	c, err := buffswap.Parse(body)
 	if current {
 		c, err = buffswap.ParseCurrent(body)
-		// 现场（char 4「猫拖车」）：客户端一次登记发 8 字节体，历史上只认 6 字节，
-		// 于是整条登记在长度校验处被拒（日志里 skill/slot 全 0 就是这个原因）。
-		// 组同步开关打开时前 2 字节是 0xb7+组号；首字节不是 0xb7 时按后 6 字节再试。
-		if err != nil && len(body) == 8 {
-			if candidate, tailErr := buffswap.ParseCurrent(body[2:]); tailErr == nil {
-				c, err = candidate, nil
-				s.logGameEvent(session, "buff-swap-body-8byte-tail", "conn_id", session.connID, "char_id", session.selectedCharacterID)
-			}
-		}
 		if session.selectedCharacterID == 0 || strings.TrimSpace(session.accountID) == "" {
 			err = buffswap.ErrInvalid
 		}
