@@ -1135,8 +1135,10 @@ func ownerAppliedMoveResult(ctx context.Context, settings dnfrepo.SettingsReposi
 	if result.AccountCargoMove != nil {
 		return alignedcmd.Result{
 			Handled: true, ResponseAllowed: true, Operation: cmd.Operation,
-			Reason:         fmt.Sprintf("account cargo move committed: %s moveMode=%s moveCount=%d ackEndpoints=(%d,%d)->(%d,%d); ACK then committed endpoint rows", cmd.String(), result.Mode, result.MoveCount, ackCommand.SourceListType, ackCommand.SourceSlotIndex, ackCommand.DestinationListType, ackCommand.DestinationSlotIndex),
-			UpperResponses: responses, AccountCargoMove: result.AccountCargoMove,
+			Reason:                          fmt.Sprintf("account cargo move committed: %s moveMode=%s moveCount=%d ackEndpoints=(%d,%d)->(%d,%d); ACK then committed endpoint rows", cmd.String(), result.Mode, result.MoveCount, ackCommand.SourceListType, ackCommand.SourceSlotIndex, ackCommand.DestinationListType, ackCommand.DestinationSlotIndex),
+			UpperResponses:                  responses,
+			AccountCargoMove:                result.AccountCargoMove,
+			RefreshSelectedBuffRegistration: moveTouchesBuffRegisteredContainer(cmd, result),
 		}
 	}
 	itemSlotRefreshes := make([]alignedcmd.ItemSlotRefresh, 0, 2)
@@ -1212,11 +1214,34 @@ func ownerAppliedMoveResult(ctx context.Context, settings dnfrepo.SettingsReposi
 			cmd.SourceListType, cmd.SourceSlotIndex, cmd.DestinationListType, cmd.DestinationSlotIndex,
 			ackCommand.SourceListType, ackCommand.SourceSlotIndex, ackCommand.DestinationListType, ackCommand.DestinationSlotIndex,
 		),
-		UpperResponses:             responses,
-		ItemSlotRefreshes:          itemSlotRefreshes,
-		PostActions:                postActions,
-		AuthoritativeListRefreshes: authoritativeListRefreshes,
+		UpperResponses:                  responses,
+		ItemSlotRefreshes:               itemSlotRefreshes,
+		PostActions:                     postActions,
+		AuthoritativeListRefreshes:      authoritativeListRefreshes,
+		RefreshSelectedBuffRegistration: moveTouchesBuffRegisteredContainer(cmd, result),
 	}
+}
+
+// moveTouchesBuffRegisteredContainer reports whether a committed non-wear
+// op19 move touched a container that can hold Buff-swap registered instances
+// (main bag 0, avatar bag 1, or pet bag 7). The client's op19 handler swaps
+// bag slots without updating the Buff manager's stored (list, index) entries,
+// so the bridge must follow the ACK with a resolved Buff projection.
+func moveTouchesBuffRegisteredContainer(cmd Command, result MoveResult) bool {
+	if !result.Changed {
+		return false
+	}
+	for _, listType := range []byte{
+		cmd.SourceListType,
+		cmd.DestinationListType,
+		result.SourceListType,
+		result.DestinationListType,
+	} {
+		if listType == listTypeMain || listType == listTypeAvatar || listType == listTypePet {
+			return true
+		}
+	}
+	return false
 }
 
 // vaultCommittedMoveAckCommand 回答"这条 op19 应答该回哪对端点"。
