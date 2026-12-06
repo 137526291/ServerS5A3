@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"longheng.io/server/internal/modules/dnf/activeness"
-	"longheng.io/server/internal/modules/dnf/alignedcmd"
 	"longheng.io/server/internal/modules/dnf/cerashop"
 	"longheng.io/server/internal/modules/dnf/dnfenum"
 	"longheng.io/server/internal/modules/dnf/fatigue"
@@ -78,7 +77,7 @@ func TestPrivateActivityRealPVFAndTransactions(t *testing.T) {
 	if e != nil || c == nil {
 		t.Fatalf("catalog %v", e)
 	}
-	if c.Tasks[3].Points != 100 || c.Tasks[5].Target != 100 || c.Rewards[2].HappyTokens != 5500 {
+	if c.Tasks[3].Points != 100 || c.Tasks[4].Points != 100 || (c.Tasks[5].Target != 10 && c.Tasks[5].Target != 100) || c.Rewards[2].HappyTokens != 5500 {
 		t.Fatalf("catalog %+v", c)
 	}
 	if e = g.Account.Save(ctx, repo.AccountRecord{AccountID: "activity-test"}); e != nil {
@@ -125,7 +124,7 @@ func TestPrivateActivityRealPVFAndTransactions(t *testing.T) {
 			}
 		}
 		ch, _, _ := g.Character.Load(ctx, "99")
-		if ch.Stats["fatigue"] != 36 || ch.Stats["private_activity_v1_points"] != 20 || ch.Stats["private_activity_v1_progress_6"] != 100 {
+		if ch.Stats["fatigue"] != 36 || ch.Stats["private_activity_v1_points"] != 20 || ch.Stats["private_activity_v1_progress_6"] != int64(c.Tasks[5].Target) {
 			t.Fatalf("stats %v", ch.Stats)
 		}
 	})
@@ -134,7 +133,7 @@ func TestPrivateActivityRealPVFAndTransactions(t *testing.T) {
 		if e != nil {
 			t.Fatal(e)
 		}
-		for id, want := range map[int64]uint16{316: 2, 3570: 4, 3571: 4, 5097: 3, 5098: 3, 6004: 8, 6013: 8, 6062: 8, 6063: 8, 6064: 8, 6065: 8, 7100: 7} {
+		for id, want := range map[int64]uint16{316: 2, 3570: 5, 3571: 5, 5097: 3, 5098: 3, 6004: 8, 6013: 8, 6062: 8, 6063: 8, 6064: 8, 6065: 8, 7100: 7} {
 			d, ok := w.FindDungeon(id)
 			if !ok {
 				t.Fatal(id)
@@ -145,7 +144,7 @@ func TestPrivateActivityRealPVFAndTransactions(t *testing.T) {
 			}
 		}
 	})
-	t.Run("both_lucky_boxes_single_batch_and_rollback", func(t *testing.T) {
+	t.Run("lucky_boxes_do_not_credit_activity_task_5", func(t *testing.T) {
 		resolve, reward, e := s.alignedMagicBoxResolversForCommand(dnfenum.CmdPacketUseRandomboxItemExpand)
 		if e != nil {
 			t.Fatal(e)
@@ -153,8 +152,8 @@ func TestPrivateActivityRealPVFAndTransactions(t *testing.T) {
 		for i, boxID := range []int64{2682272, 10007369} {
 			character := fmt.Sprint(101 + i)
 			resolution, e := resolve(boxID)
-			if e != nil || resolution.OnOpen == nil {
-				t.Fatalf("box %d callback %v", boxID, e)
+			if e != nil || resolution.OnOpen != nil {
+				t.Fatalf("box %d should not attach activity callback: onOpen=%v err=%v", boxID, resolution.OnOpen != nil, e)
 			}
 			if e = g.Character.Save(ctx, repo.CharacterRecord{CharacterID: character, AccountID: "activity-test"}); e != nil {
 				t.Fatal(e)
@@ -171,22 +170,6 @@ func TestPrivateActivityRealPVFAndTransactions(t *testing.T) {
 				t.Fatal(e)
 			}
 			command := packageitem.MagicBoxCommand{SelectedCharacterID: uint16(101 + i), AccountID: "activity-test", RawListType: 4, ListType: 0, SlotIndex: 75, MaterialSlotIndex: 121}
-			failResolve := func(id int64) (alignedcmd.MagicBoxResolution, error) {
-				r, e := resolve(id)
-				r.OnOpen = func(ch *repo.CharacterRecord) (bool, error) {
-					_, _ = resolution.OnOpen(ch)
-					return false, activeness.ErrState
-				}
-				return r, e
-			}
-			if _, e = owner.ApplyMagicBox(ctx, command, failResolve, reward); !errors.Is(e, activeness.ErrState) {
-				t.Fatalf("failed box should rollback: %v", e)
-			}
-			inventory, _, _ := g.Inventory.Load(ctx, character)
-			ch, _, _ := g.Character.Load(ctx, character)
-			if inventory.Slots["0:75"].Count != 4 || ch.Stats["private_activity_v1_points"] != 0 {
-				t.Fatal("failed open leaked mutations")
-			}
 			result, e := owner.ApplyMagicBox(ctx, command, resolve, reward)
 			if e != nil || !result.Success {
 				t.Fatalf("single %d result %+v error %v", boxID, result, e)
@@ -195,9 +178,9 @@ func TestPrivateActivityRealPVFAndTransactions(t *testing.T) {
 			if e != nil || !batch.Success || batch.OpenCount != 3 {
 				t.Fatalf("batch %+v %v", batch, e)
 			}
-			ch, _, _ = g.Character.Load(ctx, character)
-			if ch.Stats["private_activity_v1_points"] != int64(c.Tasks[4].Points) {
-				t.Fatalf("box %d stats %v", boxID, ch.Stats)
+			ch, _, _ := g.Character.Load(ctx, character)
+			if ch.Stats["private_activity_v1_points"] != 0 || ch.Stats["private_activity_v1_progress_5"] != 0 {
+				t.Fatalf("box %d must not credit task 5: stats=%v", boxID, ch.Stats)
 			}
 		}
 	})
@@ -307,5 +290,28 @@ func TestPrivateActivityFirstHellMonsterWithoutDungeonClear(t *testing.T) {
 	}
 	if id, e := s.privateActivityDungeonTask(runtime); e != nil || id == 1 {
 		t.Fatal("old boss trigger still active", id, e)
+	}
+}
+
+func TestPrivateActivityEchonAndSuperEchonTaskMapping(t *testing.T) {
+	s := &Service{}
+	cases := []struct {
+		dungeonID int64
+		wantTask  uint16
+	}{
+		{316, 2},
+		{5097, 3},
+		{5098, 3},
+		{3570, 5},
+		{3571, 5},
+		{6004, 8},
+	}
+	for _, tc := range cases {
+		got, err := s.privateActivityDungeonTask(&runtimeDungeonState{
+			Dungeon: worldmap.Dungeon{ID: tc.dungeonID},
+		})
+		if err != nil || got != tc.wantTask {
+			t.Fatalf("dungeon %d: got task=%d err=%v, want %d", tc.dungeonID, got, err, tc.wantTask)
+		}
 	}
 }

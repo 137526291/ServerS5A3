@@ -94,9 +94,9 @@ func (s *Service) privateActivityDungeonTask(runtime *runtimeDungeonState) (uint
 		// 左侧艾肯槽：遗落的神殿与试炼，任务 3，目录 50 点。
 		return 3, nil
 	case 3570, 3571:
-		// 右侧超艾肯槽：组队神殿与试炼，任务 4，目录 100 点。
-		// 与团本攻坚共用这一格，同一服务日只记一次。
-		return 4, nil
+		// 右侧超艾肯槽：组队神殿与试炼，任务 5，目录 100 点。
+		// 对齐客户端每日活跃任务 5“成功通关一次超-艾肯副本。”，与任务 4（团队攻坚）独立。
+		return 5, nil
 	}
 	if _, found, err := s.currentDungeonCycleRequirementForDungeon(runtime.Dungeon.ID); err != nil {
 		return 0, err
